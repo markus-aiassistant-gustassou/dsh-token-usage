@@ -4,6 +4,43 @@ Every release is an annotated tag `v<version>` with a GitHub Release whose notes
 come from the matching section of this file. The profile pins
 `github:owner/repo#v<version>`, so the running code is always a named release.
 
+## 1.3.0 - 2026-12-15
+
+OpenCode Go alongside Command Code, with percentage quota meters.
+
+- **OpenCode Go account.** The Host recognizes the `opencode-go` route by its
+  provider id even when the DSH configuration has no `baseURL`, reads the key
+  from that route's `apiKeyEnv`, and creates a second account in the provider
+  picker. A route with an official OpenCode Go base URL is recognized too; a
+  plain OpenCode route is not mistaken for the Go plan.
+- **Official percentage quota.** The adapter reads
+  `GET https://opencode.ai/inference/go/v1/usage` with the inference key and an
+  explicit plugin `User-Agent`. It maps `rolling`, `weekly` and `monthly` to the
+  existing 5-hour, week and cycle cards, with each reset time and the
+  `rate-limited` state. A percent plan fabricates no dollar window when the
+  provider reading is missing.
+- **Local usage.** Calls through the DSH `opencode-go` route join the same local
+  index as before and are grouped into the OpenCode Go account. The tokens,
+  requests, days and model table work as in Command Code. The dollar amounts
+  are labelled estimates from the public Go token prices, not provider spend.
+- **Empty local history.** The three quota meters now show even when the account
+  has no recorded DSH calls yet. The page puts the empty breakdown message below
+  the meters instead of replacing the whole screen with it.
+- **Per-account warnings.** A failed or stale remote reading now travels in the
+  affected account's `notes` instead of a global summary note. Selecting another
+  provider no longer shows a warning about the failed one. Percentage plans do
+  not write zero entries into the Command Code credit history.
+- **Payload.** Windows carry `unit` (`usd` or `percent`). Dollar windows keep
+  `usedUsd` and `capUsd`; percent windows carry `usedPercent` and `capPercent`.
+  Account views now also include `quotaUnit`. The API route is consumed by the
+  bundled client, so no external client is affected.
+- **OpenCode Go price profile.** `pricing/opencode-go.json` is generated from
+  the public Go model list by `scripts/build-opencode-pricing.mjs`, with base
+  rates, context tiers and peak windows. `--check` validates the local file
+  without network and `--check --fetch` compares it with the live list. Models
+  with cache-write TTLs are left unpriced and listed in `skipped` instead of
+  using a guessed TTL rate.
+
 ## 1.2.1 — 2026-12-09
 
 Wording only.

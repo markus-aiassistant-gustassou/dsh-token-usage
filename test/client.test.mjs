@@ -30,7 +30,7 @@ const React = {
   },
 };
 
-async function loadClient() {
+async function loadClient(reactImpl = React) {
   let captured = null;
   globalThis.window = {
     __ModuleLoader__: {
@@ -38,17 +38,181 @@ async function loadClient() {
         captured = definition;
       },
     },
+    localStorage: {
+      getItem() {
+        return null;
+      },
+      setItem() {},
+    },
   };
   await import(`${pathToFileURL(new URL('../client.js', import.meta.url).pathname).href}?test=${Date.now()}`);
   assert.ok(captured !== null, 'the module registered itself with the loader');
   assert.equal(captured.id, '@kara/dsh-token-usage');
   const exports = captured.factory((specifier) => {
-    if (specifier === 'react') return React;
+    if (specifier === 'react') return reactImpl;
     throw new Error(`unexpected require: ${specifier}`);
   });
   assert.deepEqual(exports.inject, ['slots', 'locale']);
   return exports;
 }
+
+function statefulReact() {
+  const states = [];
+  let cursor = 0;
+  let renderedEffects = [];
+  const react = {
+    Fragment: Symbol('react.fragment'),
+    createElement(type, props, ...children) {
+      return { type, props: { ...(props ?? {}), children: children.length === 0 ? undefined : children } };
+    },
+    useState(initial) {
+      const index = cursor;
+      cursor += 1;
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
+      const set = (value) => {
+        states[index] = typeof value === 'function' ? value(states[index]) : value;
+      };
+      return [states[index], set];
+    },
+    useEffect(effect) {
+      renderedEffects.push(effect);
+    },
+    useMemo(factory) {
+      return factory();
+    },
+    useCallback(fn) {
+      return fn;
+    },
+    useRef(value) {
+      return { current: value };
+    },
+  };
+  return {
+    react,
+    render(component, props) {
+      cursor = 0;
+      renderedEffects = [];
+      const tree = component(props);
+      return { tree, effects: [...renderedEffects] };
+    },
+  };
+}
+
+function textOf(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join(' ');
+  return textOf(node.props?.children);
+}
+
+async function renderWithPayload(payload) {
+  const originalFetch = globalThis.fetch;
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    visibilityState: 'visible',
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  globalThis.fetch = async () => ({ ok: true, async json() { return payload; } });
+  try {
+    const hooks = statefulReact();
+    const { apply } = await loadClient(hooks.react);
+    const { ctx, registrations } = fakeContext();
+    apply(ctx, { refreshSeconds: 60 });
+    const panel = registrations.find((item) => item.options.name === 'main');
+    const props = panel.options.inject();
+    const first = hooks.render(panel.component, props);
+    const cleanups = first.effects.map((effect) => effect()).filter((cleanup) => typeof cleanup === 'function');
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    for (const cleanup of cleanups) cleanup();
+    return hooks.render(panel.component, props).tree;
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+}
+
+const percentWindows = [
+  { id: 'fiveHour', unit: 'percent', usedPercent: 30, capPercent: 100, resetsAt: Date.now() + 3_600_000, exceeded: false, source: 'provider' },
+  { id: 'weekly', unit: 'percent', usedPercent: 100, capPercent: 100, resetsAt: Date.now() + 86_400_000, exceeded: true, source: 'provider' },
+  { id: 'monthly', unit: 'percent', usedPercent: 0, capPercent: 100, resetsAt: Date.now() + 2 * 86_400_000, exceeded: false, source: 'provider' },
+];
+
+const opencodeAccount = {
+  id: 'opencode-go',
+  displayName: 'OpenCode Go',
+  adapter: 'opencode-go',
+  quotaUnit: 'percent',
+  plan: null,
+  period: { start: Date.now() - 86_400_000, end: Date.now() + 2 * 86_400_000 },
+  windows: percentWindows,
+  credits: null,
+  purchased: null,
+  cycleTotals: null,
+  moat: { membership: null },
+  cycles: [],
+  periods: {
+    today: { usd: 0, usdSource: 'estimate', requests: 0, tokens: { total: 0 }, localUsd: 0 },
+    last7: { usd: 0, usdSource: 'estimate', requests: 0, tokens: { total: 0 }, localUsd: 0 },
+    cycle: { usd: 0, usdSource: 'estimate', requests: 0, tokens: { total: 0 }, localUsd: 0 },
+    all: { usd: 0, usdSource: 'estimate', requests: 0, tokens: { total: 0 }, localUsd: 0 },
+  },
+  days: [],
+  modelsByPeriod: { today: [], last7: [], cycle: [], all: [] },
+  requests: 0,
+  reconciliation: null,
+  remoteStatus: 'ok',
+  unpricedModels: [],
+  notes: [],
+};
+
+const percentPayload = {
+  generatedAt: Date.now(),
+  scan: { state: 'ready', done: 1, total: 1 },
+  remote: { status: 'ok', fetchedAt: Date.now(), errors: {} },
+  notes: [],
+  accounts: [opencodeAccount],
+};
+
+test('a percentage account renders its quota meters even without local DSH calls', async () => {
+  const tree = await renderWithPayload(percentPayload);
+  const meters = walk(tree, (node) => node.props?.['data-quota'] !== undefined);
+  assert.equal(meters.length, 3);
+  assert.ok(meters.every((node) => node.props['data-unit'] === 'percent'));
+  const text = textOf(tree);
+  assert.ok(text.includes('30%'), 'shows the official percentage');
+  assert.ok(text.includes('limite atingido'), 'marks the limited week');
+  assert.ok(text.includes('Nenhuma chamada pelo DSH registrada ainda'), 'explains the empty local breakdown');
+  assert.equal(meters.some((node) => textOf(node).includes('$')), false, 'no dollar amount is invented for a percentage plan');
+});
+
+test('a local call brings the periods and the day chart below the percentage meters', async () => {
+  const day = {
+    date: '2026-12-15',
+    usd: 0.12,
+    tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, total: 15 },
+    requests: 1,
+    models: [{ model: 'deepseek-v4.1-flash', requests: 1, usd: 0.12, unpriced: 0, tokens: { total: 15 }, providers: ['opencode-go'] }],
+  };
+  const account = {
+    ...opencodeAccount,
+    requests: 1,
+    days: [day],
+    periods: {
+      ...opencodeAccount.periods,
+      cycle: { usd: 0.12, usdSource: 'estimate', requests: 1, tokens: { total: 15 }, localUsd: 0.12 },
+    },
+    modelsByPeriod: { ...opencodeAccount.modelsByPeriod, cycle: day.models },
+  };
+  const tree = await renderWithPayload({ ...percentPayload, accounts: [account] });
+  assert.equal(walk(tree, (node) => node.props?.['data-quota'] !== undefined).length, 3);
+  const charts = walk(tree, (node) => Array.isArray(node.props?.days) && typeof node.props?.onSelect === 'function');
+  assert.equal(charts.length, 1, 'the day chart is mounted below the meters');
+  assert.equal(charts[0].props.days.length, 1);
+  assert.ok(textOf(tree).includes('$'), 'shows the local estimate in dollars');
+});
 
 function fakeContext() {
   const registrations = [];
@@ -137,7 +301,19 @@ test('both dictionaries carry the day and language keys', async () => {
   // the raw key name on screen, so both must agree.
   assert.deepEqual(Object.keys(english).sort(), Object.keys(portuguese).sort());
 
-  for (const key of ['daySelected', 'dayClear', 'dayPosition', 'dayModels', 'noteRemoteError', 'language']) {
+  for (const key of [
+    'daySelected',
+    'dayClear',
+    'dayPosition',
+    'dayModels',
+    'noteRemoteError',
+    'language',
+    'used',
+    'remaining',
+    'limitReached',
+    'noLocalUsage',
+    'footerQuota',
+  ]) {
     assert.equal(typeof english[key], 'string', `en has ${key}`);
     assert.equal(typeof portuguese[key], 'string', `pt-BR has ${key}`);
   }
@@ -217,4 +393,3 @@ test('the provider picker is gated on more than one account', async () => {
   const header = source.slice(source.indexOf('const rightGroup'), source.indexOf('return h(\n        \'section\''));
   assert.equal(header.split('h(Picker,').length - 1, 2, 'two pickers: provider and language');
 });
-

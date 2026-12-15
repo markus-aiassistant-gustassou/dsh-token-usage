@@ -57,6 +57,7 @@ window.__ModuleLoader__.load({
       daySeries: 'Last 30 days',
       daySeriesHint: 'Local estimate per day. The meters above are the provider numbers.',
       noUsage: 'No usage recorded yet. Use a model and come back.',
+      noLocalUsage: 'No calls through DSH recorded yet. The meters above come from the provider.',
       noModels: 'No usage in this period.',
       errorTitle: 'Could not read usage',
       errorRetry: 'Try again',
@@ -65,6 +66,8 @@ window.__ModuleLoader__.load({
       unpriced: 'Without a price',
       footerProvider:
         'Quota and spend come from the provider account API used by its own CLI. The per-model breakdown is a local estimate from exact token counts.',
+      footerQuota:
+        'The percentage quota comes from the provider. Dollar values and the per-model breakdown are local estimates from exact token counts.',
       footerLocal:
         'The provider reading is off or unavailable. Everything below is a local estimate from exact token counts.',
       footerAlpha:
@@ -117,6 +120,9 @@ window.__ModuleLoader__.load({
       moatListPrice: 'At the list price',
       moatMemberPrice: 'At the member price',
       moatSubscription: 'Subscription {value} per month',
+      used: 'used',
+      remaining: '{value} remaining',
+      limitReached: 'limit reached',
       cycles: 'Cycles',
       cyclesHint: 'Kept by this plugin. The provider has no statement route.',
       cycleClosed: 'closed',
@@ -159,6 +165,7 @@ window.__ModuleLoader__.load({
       daySeries: 'Últimos 30 dias',
       daySeriesHint: 'Estimativa local por dia. Os medidores acima são os números do provedor.',
       noUsage: 'Nenhum uso registrado ainda. Use um modelo e volte.',
+      noLocalUsage: 'Nenhuma chamada pelo DSH registrada ainda. Os medidores acima vêm do provedor.',
       noModels: 'Sem uso neste período.',
       errorTitle: 'Não foi possível ler o consumo',
       errorRetry: 'Tentar de novo',
@@ -167,6 +174,8 @@ window.__ModuleLoader__.load({
       unpriced: 'Sem preço',
       footerProvider:
         'Cota e gasto vêm da API da conta que o próprio CLI do provedor usa. A quebra por modelo é estimativa local a partir dos tokens exatos.',
+      footerQuota:
+        'A cota em porcentagem vem do provedor. Os valores em dólares e a quebra por modelo são estimativas locais a partir dos tokens exatos.',
       footerLocal:
         'A leitura oficial está desligada ou indisponível. Tudo abaixo é estimativa local a partir dos tokens exatos.',
       footerAlpha:
@@ -219,6 +228,9 @@ window.__ModuleLoader__.load({
       moatListPrice: 'Na tarifa de lista',
       moatMemberPrice: 'Na tarifa de membro',
       moatSubscription: 'Assinatura {value} por mês',
+      used: 'usado',
+      remaining: '{value} restante',
+      limitReached: 'limite atingido',
       cycles: 'Ciclos',
       cyclesHint: 'Guardado por este plugin. O provedor não tem rota de extrato.',
       cycleClosed: 'fechado',
@@ -839,6 +851,11 @@ window.__ModuleLoader__.load({
             { id: 'all', label: t('all'), value: periods.all },
           ]
         : [];
+      const hasQuota = account !== null && Array.isArray(account.windows) && account.windows.length > 0;
+      const hasLocalUsage = account !== null && account.requests > 0;
+      const percentQuota =
+        account?.quotaUnit === 'percent' || (account?.windows ?? []).some((window) => window?.unit === 'percent');
+      const quotaPercent = (value) => `${numberLocale.format(value ?? 0)}%`;
 
       const titleBlock = h(
         'div',
@@ -953,71 +970,103 @@ window.__ModuleLoader__.load({
             scanning
               ? h('p', { style: styles.note }, `${t('scanning')}: ${t('indexing', { done: data.scan.done, total: data.scan.total })}`)
               : null,
-            account === null || account.requests === 0
+            account === null
               ? h('div', { style: styles.empty }, t('noUsage'))
               : h(
                   React.Fragment,
                   null,
-                  h(
-                    'div',
-                    { style: styles.grid3 },
-                    (account.windows ?? []).map((window) => {
-                      const ratio = window.capUsd > 0 ? Math.min(1, window.usedUsd / window.capUsd) : 0;
-                      const color =
-                        ratio >= 0.9
-                          ? 'var(--dsw-alias-state-error-primary)'
-                          : ratio >= 0.7
-                            ? 'var(--dsw-alias-state-warn-primary)'
-                            : 'var(--dsw-alias-brand-primary)';
-                      const remaining = window.resetsAt ? window.resetsAt - Date.now() : null;
-                      const label = window.id === 'fiveHour' ? t('fiveHour') : window.id === 'weekly' ? t('weekly') : t('monthly');
-                      return h(
+                  hasQuota
+                    ? h(
                         'div',
-                        { key: window.id, style: styles.card },
+                        { style: styles.grid3 },
+                        account.windows.map((window) => {
+                          const isPercent = window.unit === 'percent';
+                          const used = isPercent ? window.usedPercent : window.usedUsd;
+                          const cap = isPercent ? window.capPercent : window.capUsd;
+                          const ratio = typeof cap === 'number' && cap > 0 && typeof used === 'number' ? Math.min(1, Math.max(0, used / cap)) : 0;
+                          const exhausted = window.exceeded === true || ratio >= 0.9;
+                          const color = exhausted
+                            ? 'var(--dsw-alias-state-error-primary)'
+                            : ratio >= 0.7
+                              ? 'var(--dsw-alias-state-warn-primary)'
+                              : 'var(--dsw-alias-brand-primary)';
+                          const remaining = window.resetsAt ? window.resetsAt - Date.now() : null;
+                          const label = window.id === 'fiveHour' ? t('fiveHour') : window.id === 'weekly' ? t('weekly') : t('monthly');
+                          return h(
+                            'div',
+                            { key: window.id, style: styles.card, 'data-quota': window.id, 'data-unit': window.unit ?? 'usd' },
+                            h(
+                              'div',
+                              { style: { display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'baseline' } },
+                              h('span', { style: styles.cardLabel }, label),
+                              h(
+                                'span',
+                                { style: { ...styles.pill, fontSize: 10.5 }, title: window.source === 'provider' ? t('provider') : t('estimate') },
+                                window.source === 'provider' ? t('provider') : t('estimate'),
+                              ),
+                            ),
+                            h(
+                              'div',
+                              { style: styles.money },
+                              isPercent
+                                ? h(
+                                    React.Fragment,
+                                    null,
+                                    quotaPercent(window.usedPercent),
+                                    h('span', { style: styles.moneySmall }, ` ${t('used')}`),
+                                  )
+                                : h(
+                                    React.Fragment,
+                                    null,
+                                    money(window.usedUsd),
+                                    window.capUsd > 0
+                                      ? h('span', { style: styles.moneySmall }, ` ${t('of')} ${money(window.capUsd)}`)
+                                      : h('span', { style: styles.moneySmall }, ` · ${t('noCap')}`),
+                                  ),
+                            ),
+                            h(
+                              'div',
+                              { style: styles.bar, role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(ratio * 100) },
+                              h('div', { style: { ...styles.barFill, width: `${Math.round(ratio * 100)}%`, background: color } }),
+                            ),
+                            h(
+                              'div',
+                              { style: styles.meta },
+                              h(
+                                'span',
+                                window.exceeded ? { style: { color: 'var(--dsw-alias-state-error-primary)' } } : null,
+                                isPercent
+                                  ? window.exceeded
+                                    ? t('limitReached')
+                                    : t('remaining', { value: percent(Math.max(0, 1 - ratio)) })
+                                  : cap > 0
+                                    ? percent(ratio)
+                                    : '—',
+                              ),
+                              window.id === 'monthly' && account.credits !== null
+                                ? h('span', null, `${t('credits')}: ${money(account.credits.monthlyRemaining)}`)
+                                : null,
+                              window.id === 'monthly' && account.credits !== null && account.credits.purchasedRemaining > 0
+                                ? h('span', { title: t('purchasedHint') }, `${t('purchased')}: ${money(account.credits.purchasedRemaining)}`)
+                                : null,
+                              h(
+                                'span',
+                                null,
+                                remaining === null || remaining <= 0 ? t('resetsSoon') : t('resetsIn', { value: duration(remaining) }),
+                              ),
+                            ),
+                          );
+                        }),
+                      )
+                    : null,
+                  hasLocalUsage
+                    ? h(
+                        React.Fragment,
+                        null,
                         h(
                           'div',
-                          { style: { display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'baseline' } },
-                          h('span', { style: styles.cardLabel }, label),
-                          h(
-                            'span',
-                            { style: { ...styles.pill, fontSize: 10.5 }, title: window.source === 'provider' ? t('provider') : t('estimate') },
-                            window.source === 'provider' ? t('provider') : t('estimate'),
-                          ),
-                        ),
-                        h(
-                          'div',
-                          { style: styles.money },
-                          money(window.usedUsd),
-                          window.capUsd > 0 ? h('span', { style: styles.moneySmall }, ` ${t('of')} ${money(window.capUsd)}`) : h('span', { style: styles.moneySmall }, ` · ${t('noCap')}`),
-                        ),
-                        h(
-                          'div',
-                          { style: styles.bar, role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(ratio * 100) },
-                          h('div', { style: { ...styles.barFill, width: `${Math.round(ratio * 100)}%`, background: color } }),
-                        ),
-                        h(
-                          'div',
-                          { style: styles.meta },
-                          h('span', null, window.capUsd > 0 ? percent(ratio) : '—'),
-                          window.id === 'monthly' && account.credits !== null
-                            ? h('span', null, `${t('credits')}: ${money(account.credits.monthlyRemaining)}`)
-                            : null,
-                          window.id === 'monthly' && account.credits !== null && account.credits.purchasedRemaining > 0
-                            ? h('span', { title: t('purchasedHint') }, `${t('purchased')}: ${money(account.credits.purchasedRemaining)}`)
-                            : null,
-                          h(
-                            'span',
-                            null,
-                            remaining === null || remaining <= 0 ? t('resetsSoon') : t('resetsIn', { value: duration(remaining) }),
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                  h(
-                    'div',
-                    { style: styles.grid4 },
-                    periodsCards.map((item) =>
+                          { style: styles.grid4 },
+                          periodsCards.map((item) =>
                       h(
                         'div',
                         { key: item.id, style: styles.card },
@@ -1026,7 +1075,7 @@ window.__ModuleLoader__.load({
                           'div',
                           { style: styles.money },
                           money(item.value.usd),
-                          item.value.usdSource === 'estimate' && data.remote?.status === 'ok'
+                          item.value.usdSource === 'estimate'
                             ? h('span', { style: { ...styles.pill, marginLeft: 6, fontSize: 10 } }, t('estimate'))
                             : null,
                         ),
@@ -1165,6 +1214,8 @@ window.__ModuleLoader__.load({
                         }),
                   ),
                   h(CyclesSection, { t, account, money, stamp, day, narrow }),
+                      )
+                    : h('div', { style: styles.empty }, t(hasQuota ? 'noLocalUsage' : 'noUsage')),
                 ),
             h(
               'div',
@@ -1177,8 +1228,16 @@ window.__ModuleLoader__.load({
               (account?.notes ?? []).map((note, index) =>
                 h('p', { key: `a${index}`, style: styles.note }, typeof note === 'string' ? note : t(note.code, note.params)),
               ),
-              h('p', { style: styles.note }, status === 'ok' || status === 'stale' ? t('footerProvider') : t('footerLocal')),
-              h('p', { style: styles.note }, t('footerAlpha')),
+              h(
+                'p',
+                { style: styles.note },
+                status === 'ok' || status === 'stale'
+                  ? percentQuota
+                    ? t('footerQuota')
+                    : t('footerProvider')
+                  : t('footerLocal'),
+              ),
+              percentQuota ? null : h('p', { style: styles.note }, t('footerAlpha')),
               h('p', { style: styles.note }, t('privacy')),
             ),
           ),

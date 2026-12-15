@@ -89,6 +89,29 @@ const SAMPLE = ['deepseek/deepseek-v4.1-flash-fast', 'gpt-5.6-luna', 'claude-son
 const uncovered = SAMPLE.filter((id) => profile.models[id] === undefined);
 check('profile covers the common models', uncovered.length === 0, uncovered.join(', '));
 
+const goProfile = readJson('pricing/opencode-go.json');
+check('OpenCode profile version', goProfile?.version === 1);
+check('OpenCode profile account', goProfile?.account === 'opencode-go');
+check('OpenCode profile currency', goProfile?.currency === 'USD');
+check('OpenCode profile unit', goProfile?.unit === 1_000_000);
+const goModels = Object.entries(goProfile?.models ?? {});
+check('OpenCode profile has models', goModels.length > 20, `${goModels.length}`);
+for (const [id, model] of goModels) {
+  if (!(typeof model.input === 'number' && typeof model.output === 'number')) failures.push(`OpenCode model ${id} lacks numeric rates`);
+  if (!Array.isArray(model.tiers) || model.tiers.length === 0) failures.push(`OpenCode model ${id} lacks tiers`);
+  if (model.peak !== null) {
+    const windows = model.peak?.windows;
+    if (!Array.isArray(windows) || windows.length === 0) failures.push(`OpenCode model ${id} has a broken peak`);
+    if (!Array.isArray(model.peak?.days) || model.peak.days.length === 0) failures.push(`OpenCode model ${id} has a broken peak day`);
+  }
+}
+check('OpenCode profile covers the configured chat model', goProfile?.models?.['deepseek-v4.1-flash'] !== undefined);
+check('OpenCode profile has a peak window', goProfile?.models?.['deepseek-v4.1-flash']?.peak !== null);
+check(
+  'OpenCode skipped models give a reason',
+  Array.isArray(goProfile?.skipped) && goProfile.skipped.every((item) => typeof item?.model === 'string' && typeof item?.reason === 'string'),
+);
+
 const credentials = readCredentials();
 if (credentials.length > 0) {
   const leaks = [];
@@ -139,6 +162,29 @@ const ledgerSource = fs.readFileSync(path.join(ROOT, 'lib/credits-ledger.js'), '
 check('the credit history never stores a credential', !/api[_-]?key|bearer/i.test(ledgerSource));
 const patchSource = fs.readFileSync(path.join(ROOT, 'cordis.patch.yml'), 'utf8');
 check('the patch still names no credential or provider host', !/COMMAND_CODE|api\.commandcode|sk-/.test(patchSource));
+
+// 1.3: OpenCode Go percentage quota, discovery without a base URL and local
+// estimates from the public Go price list.
+check('the OpenCode adapter ships', fs.existsSync(path.join(ROOT, 'lib/adapters/opencode-go.js')));
+const adapterIndex = fs.readFileSync(path.join(ROOT, 'lib/adapters/index.js'), 'utf8');
+check('the OpenCode adapter is registered', adapterIndex.includes('opencode-go'));
+const discoverySource = fs.readFileSync(path.join(ROOT, 'lib/discovery.js'), 'utf8');
+check('discovery accepts a provider id without a base URL', discoverySource.includes('providerIds') && discoverySource.includes('byProviderId'));
+check('discovery carries the quota unit', discoverySource.includes('quotaUnit'));
+const opencodeAdapter = fs.readFileSync(path.join(ROOT, 'lib/adapters/opencode-go.js'), 'utf8');
+check('the OpenCode adapter identifies its client', opencodeAdapter.includes("'user-agent'"));
+check('the OpenCode adapter treats a percent window as percent', opencodeAdapter.includes("unit: 'percent'"));
+check('the OpenCode adapter never holds a literal key', !/sk-|OPENCODE_GO_API_KEY\s*=/.test(opencodeAdapter));
+check('the summary knows percentage accounts', summarySource.includes("account.quotaUnit === 'percent'"));
+const clientSource = fs.readFileSync(path.join(ROOT, 'client.js'), 'utf8');
+check('the client renders percentage meters', clientSource.includes("window.unit === 'percent'") && clientSource.includes('usedPercent'));
+check('the client keeps meters visible without local usage', clientSource.includes('noLocalUsage') && clientSource.includes('hasQuota'));
+check('the client labels estimates on quota-only plans', clientSource.includes('footerQuota'));
+check('the OpenCode price builder ships', fs.existsSync(path.join(ROOT, 'scripts/build-opencode-pricing.mjs')));
+check(
+  'the OpenCode price profile has no membership block',
+  goProfile?.membership === null,
+);
 
 console.log(`${checks.length} checagens, ${failures.length} falha(s), ${warnings.length} aviso(s)`);
 for (const warning of warnings) console.log(`aviso: ${warning}`);

@@ -1,7 +1,7 @@
 {
   "name": "@kara/dsh-token-usage",
-  "version": "1.2.1",
-  "description": "Token usage and spend panel for Command Code plans in DeepSeek Harness: 5-hour, weekly and billing-cycle quota, on-demand credit, MOAT member prices, a daily and per-model breakdown, and one view per discovered provider.",
+  "version": "1.3.0",
+  "description": "Token usage and spend panel for Command Code and OpenCode Go plans in DeepSeek Harness: provider quota, credits and percentages, daily and per-model breakdown, and one view per discovered provider.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -26,6 +26,8 @@
   "scripts": {
     "test": "node --test",
     "pricing": "node scripts/build-pricing.mjs",
+    "pricing:opencode": "node scripts/build-opencode-pricing.mjs",
+    "pricing:opencode:check": "node scripts/build-opencode-pricing.mjs --check",
     "verify": "node scripts/verify.mjs"
   },
   "keywords": [
@@ -36,7 +38,8 @@
     "usage",
     "cost",
     "quota",
-    "command-code"
+    "command-code",
+    "opencode-go"
   ],
   "license": "MIT",
   "author": "Kara AI <aiassistantkara@gmail.com>",
@@ -45,11 +48,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kara-aiassistant-aquelegabes/dsh-token-usage.git"
+    "url": "git+https://github.com/markus-aiassistant-gustassou/dsh-token-usage.git"
   },
-  "homepage": "https://github.com/kara-aiassistant-aquelegabes/dsh-token-usage#readme",
+  "homepage": "https://github.com/markus-aiassistant-gustassou/dsh-token-usage#readme",
   "bugs": {
-    "url": "https://github.com/kara-aiassistant-aquelegabes/dsh-token-usage/issues"
+    "url": "https://github.com/markus-aiassistant-gustassou/dsh-token-usage/issues"
   },
   "engines": {
     "node": ">=20"
