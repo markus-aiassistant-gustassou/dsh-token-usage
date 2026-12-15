@@ -102,8 +102,8 @@ day: a card below the chart shows its cost, how much of the series it is, which
 day it is out of 30, its requests and tokens, and the model that cost the most
 there. The table below the card lists only the models used on that day.
 
-Picking the same bar again, or "Ver o período", returns to the period tabs.
-Keyboard users reach every bar with Tab and open it with Enter or Space.
+Picking the same bar again, or the card's clear button, returns to the period
+tabs. Keyboard users reach every bar with Tab and open it with Enter or Space.
 
 The day breakdown comes in the same payload as the rest of the summary
 (`accounts[0].days[].models`), so opening a day costs no extra request. A day and
@@ -112,10 +112,12 @@ the period that contains it are computed in the same pass and always agree.
 ## Language
 
 The header has a language selector with Português (BR) and English. The panel
-starts in the Harness locale and remembers the choice per browser
-(`localStorage`, key `token-usage:language`). Every visible string goes through
-the panel dictionary, including the notes about the official reading and the
-models without a price.
+starts in the Harness locale (a locale such as `en-US` selects English) and
+remembers a manual choice per browser (`localStorage`, key
+`token-usage:language`). Every visible string goes through the panel dictionary,
+including the notes about the official reading and the models without a price.
+Those notes travel as `{ code, params }` in the summary payload instead of
+sentences, so a client renders them in the language it is showing.
 
 ## How the numbers are built
 
@@ -166,17 +168,89 @@ per million tokens; context tiers with an explicit token limit; UTC peak windows
 and a promotion multiplier when the registry carries a discount. Rates are a
 snapshot. When the provider changes prices, regenerate the profile.
 
+The MOAT member price list comes from `https://commandcode.ai/moat`. It is a
+separate source with its own flags, because the registry does not carry it:
+
+```
+node scripts/build-pricing.mjs --moat-fetch          # read the live list
+node scripts/build-pricing.mjs --moat=page.html      # read a saved page
+```
+
+A build without either flag carries the previous MOAT section forward, so a
+regeneration never silently drops the member rates. The page is joined to the
+registry by model name, with an explicit alias table for the names that differ;
+a model the page lists and the profile cannot place fails the build.
+
 The money in the meters and in the cycle card is the provider's. The per-model
 cost is an estimate: exact tokens multiplied by the profile. The panel shows
 today's provider number next to the local estimate so the difference is visible.
 Title generation, aborted attempts and retries may not appear in the session log,
 which is why the provider number wins.
 
+## On-demand credit and the membership
+
+The provider reports three balances: plan credit, purchased credit and free
+credit. The plan pool is what the meters already show. Purchased credit is a
+separate pool, only spent once the plan credit is gone, and the panel shows:
+
+- the balance left, in the cycle card and in its own card;
+- how much of the cycle spend came from it, from the summary's
+  `totalPurchasedCredits`, which is the one window where the provider splits the
+  spend by credit bucket.
+
+The provider has no purchase list. `GET /alpha/billing/invoices`, `/purchases`,
+`/transactions` and `/topups` answer 404, so the panel never claims to list
+top-ups: it shows the spend, which is a provider number, and the balance, which is
+another provider number.
+
+The MOAT card prices the cycle's member-model calls twice: once at the registry
+list rate and once at the rate the MOAT page publishes. The difference is
+reported as `savedUsd`, and it is an **estimate against the published list
+price**. It is not what the provider says it saved you.
+
+What the panel cannot know, and does not claim:
+
+- how the provider actually bills a plan call. The account API exposes balances
+  and a cycle total, never a before and after. `/alpha/moat/summary`,
+  `/alpha/billing/moat` and `/alpha/usage/moat` are 404, so the number the
+  membership page shows in the browser has no route behind it;
+- whether the rate on the membership page applies to plan credit or to bought
+  credit, or whether the struck-out price is a list price or a peak one. The page
+  describes the offer as wholesale pricing, and for DeepSeek V4.1 Flash its
+  struck-out cache rate is exactly the registry list rate, which points at a
+  comparison rather than a discount on the plan.
+
+The `applied` verdict is only given when the provider's plan spend matches the
+member price within 15%. Every other case, including when the provider never
+answered, is reported as an estimate.
+
+The provider also has no cycle history. `GET /alpha/usage/summary` returns the
+cycle that starts at the subscription period and ignores a custom `since` inside
+it, and its `daily` array is always empty. The plugin therefore keeps its own
+history in `$DSH_HOME/token-usage/credits.json`: one entry per account and cycle,
+written when a reading changes something, capped at `remote.cyclesKept` entries
+(24 by default). `remote.creditsHistory: false` turns it off.
+
+## Choosing a provider
+
+The Host lists every account it discovered, one per provider adapter whose routes
+appear in the profile's model configuration. With a single account the header has
+no picker and looks exactly as before. With two or more, a `Provider` control
+appears next to the language control; the choice is remembered per browser
+(`localStorage`, key `token-usage:account`) and falls back to the first account
+with usage when the saved one is gone.
+
+Adding a provider is a Host change, not a client one: create
+`lib/adapters/<id>.js` exporting the same contract as `command-code.js`, register
+it in `lib/adapters/index.js`, and give it a price profile. Discovery, the picker
+and the route pick it up without touching `client.js`.
+
 ## Privacy
 
-The summary route returns costs, counts, tokens, model ids, provider route ids
-and quota windows. No prompt, session title, file path, e-mail or user id leaves
-the Host, and the credential never reaches the browser.
+The summary route returns costs, counts, tokens, model ids, provider route ids,
+quota windows and the credit balances and cycle history described above. No
+prompt, session title, file path, e-mail or user id leaves the Host, and the
+credential never reaches the browser.
 
 ## Development
 
@@ -198,8 +272,8 @@ code that runs is a named release rather than whatever the branch held at instal
 time.
 
 ```sh
-git tag -a v1.1.0 -m "v1.1.0"
-git push origin v1.1.0
+git tag -a v1.2.0 -m "v1.2.0"
+git push origin v1.2.0
 ```
 
 Then bump the tag in the consuming profile's dependency line and run
