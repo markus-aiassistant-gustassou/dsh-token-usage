@@ -128,6 +128,13 @@ test('health says the history is off when there is no ledger', async () => {
   assert.deepEqual(JSON.parse(res.body).creditsHistory, { enabled: false, cycles: 0 });
 });
 
+test('health follows the live creditsHistory setting', async () => {
+  const ledger = { all: () => [{ accountId: 'cc', start: '2026-11-17T19:19:16.000Z' }] };
+  const res = response();
+  await createRouteHandler(deps({ ledger, creditsHistoryEnabled: () => false }))(request({ url: '/token-usage/health' }), res);
+  assert.deepEqual(JSON.parse(res.body).creditsHistory, { enabled: false, cycles: 0 });
+});
+
 test('the summary carries the account metadata the provider picker needs', async () => {
   const res = response();
   await createRouteHandler(deps())(request(), res);

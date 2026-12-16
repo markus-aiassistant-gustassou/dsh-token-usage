@@ -72,6 +72,28 @@ test('retention keeps the newest cycles per account', () => {
   assert.equal(ledger.cyclesOf('cc')[0].start, '2026-12-01T00:00:00.000Z');
 });
 
+test('a function keep follows the live cyclesKept setting', () => {
+  let limit = 2;
+  const ledger = createCreditsLedger({ file: scratch(), keep: () => limit, saveDelayMs: 1 });
+  for (const month of [10, 11, 12]) {
+    ledger.observe(
+      reading({
+        accountId: 'cc',
+        period: { start: `2026-${month}-01T00:00:00.000Z`, end: `2026-${month + 1}-01T00:00:00.000Z`, planId: 'p' },
+      }),
+    );
+  }
+  assert.equal(ledger.all().length, 2);
+  limit = 1;
+  ledger.observe(
+    reading({
+      accountId: 'cc',
+      period: { start: '2027-01-01T00:00:00.000Z', end: '2027-02-01T00:00:00.000Z', planId: 'p' },
+    }),
+  );
+  assert.equal(ledger.all().length, 1);
+});
+
 test('two accounts never share an entry', () => {
   const ledger = createCreditsLedger({ file: scratch(), saveDelayMs: 1 });
   ledger.observe(reading());

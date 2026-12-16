@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "用量与花费",
+    "description": "按日、周和计费周期显示 Command Code 与 OpenCode Go 的 token 用量和花费，并包含各服务商的官方配额。"
+  }
+}

@@ -43,7 +43,7 @@ for (const file of manifest.files ?? []) {
   check(`files entry ${file}`, fs.existsSync(path.join(ROOT, file)));
 }
 
-for (const locale of ['en', 'pt-BR']) {
+for (const locale of ['en', 'pt', 'es', 'zh']) {
   const dictionary = readJson(`locale/${locale}.json`);
   check(`locale ${locale} title`, typeof dictionary?.meta?.title === 'string' && dictionary.meta.title.length > 0);
   check(`locale ${locale} description`, typeof dictionary?.meta?.description === 'string' && dictionary.meta.description.length > 20);
@@ -135,16 +135,40 @@ check('client uses the module loader', client.includes('window.__ModuleLoader__.
 check('client registers the main slot', client.includes("name: 'main'"));
 check('client registers the sidebar entry', client.includes("name: 'sidebar.panellist'"));
 check('client uses theme tokens', client.includes('var(--dsw-alias-'));
-check('client does not import Harness packages', !/require\(['"]@deepseek-ai\//.test(client));
+check('client uses shared primitives', client.includes("require('@deepseek-ai/dsh-client-ui-primitives/client')"));
+const clientRequires = [...client.matchAll(/require\(['"]([^'"]+)['"]\)/g)].map((match) => match[1]);
+check(
+  'client only requires React and the shared primitives',
+  clientRequires.every(
+    (specifier) => specifier === 'react' || specifier === '@deepseek-ai/dsh-client-ui-primitives/client',
+  ),
+);
+check('client has no native single select', !/h\(\s*['"]select['"]/.test(client) && !client.includes('<select'));
+check('client uses the searchable single select', client.includes('data-searchable-select') && client.includes('createSearchableSelect'));
+check('client uses the native switch', /h\(\s*Switch,/.test(client));
+check('client uses the native tabs', /h\(\s*SegmentedTabs,/.test(client) && /h\(\s*SegmentedControl,/.test(client));
+check(
+  'client uses native buttons, tooltips and tags',
+  /h\(\s*Button,/.test(client) && /h\(\s*Tooltip,/.test(client) && /h\(\s*Tag,/.test(client),
+);
+check(
+  'client has the settings gear shortcut',
+  client.includes('data-plugin-settings-shortcut') &&
+    client.includes('IconSettingsOutlineRegular') &&
+    client.includes('openPluginSettings'),
+);
+check(
+  'client registers the bundle settings page',
+  client.includes("name: 'plugins.bundle.config'") && client.includes("'data-plugin-settings': true"),
+);
+check('client registers four dictionaries', client.includes('ctx.locale.register(NS, { en, pt, es, zh })'));
+check('client has no legacy language picker', !client.includes('token-usage:language') && !client.includes('function Picker'));
 
-// The day drill-down and the language selector are the 1.1 features; a
-// regression here is invisible until someone clicks a bar.
+// The day drill-down is a 1.1 feature; a regression here is invisible until
+// someone clicks a bar. The language selector moved to the shell locale.
 check('client has clickable day bars', client.includes("'data-day': item.date"));
 check('client marks the picked bar', client.includes("'aria-pressed': isSelected"));
 check('client renders the day card', client.includes('function DayDetail'));
-check('client has a language selector', client.includes('function Picker'));
-check('client offers both languages', client.includes("label: 'Português (BR)'") && client.includes("label: 'English'"));
-check('client remembers the language', client.includes('token-usage:language'));
 const summarySource = fs.readFileSync(path.join(ROOT, 'lib/summary.js'), 'utf8');
 check('summary notes are codes, not sentences', !summarySource.includes('Leitura oficial indispon'));
 

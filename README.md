@@ -21,7 +21,7 @@ good reading stays visible and the breakdown keeps working.
 
 ## Requirements
 
-- DSH 0.2.x with the `web` profile.
+- DSH 0.3.x with the `web` profile (checked against 0.3.0-rc.1).
 - At least one supported provider configured in DSH: Command Code routes whose
   base URL points at `api.commandcode.ai`, or the `opencode-go` route.
 - Node 20 or newer (DSH already ships it).
@@ -133,13 +133,32 @@ the period that contains it are computed in the same pass and always agree.
 
 ## Language
 
-The header has a language selector with Português (BR) and English. The panel
-starts in the Harness locale (a locale such as `en-US` selects English) and
-remembers a manual choice per browser (`localStorage`, key
-`token-usage:language`). Every visible string goes through the panel dictionary,
-including the notes about the official reading and the models without a price.
-Those notes travel as `{ code, params }` in the summary payload instead of
-sentences, so a client renders them in the language it is showing.
+The panel follows the Harness interface language. It ships dictionaries for
+`en`, `pt` (Brazilian Portuguese), `es` and `zh` through the shared locale
+runtime, with matching metadata files under `locale/`. There is no language
+picker in the plugin: the shell owns the interface language. Every visible
+string goes through the panel dictionary, including the notes about the
+official reading and the models without a price. Those notes travel as
+`{ code, params }` in the summary payload instead of sentences, so a client
+renders them in the active language.
+
+## Settings
+
+The sidebar page has a gear shortcut at the top right that opens the bundle
+settings page in the Plugins panel. That page lives in `plugins.bundle.config`
+and groups the live configuration in two tabs:
+
+- **General**: `timeZone` and `refreshSeconds`.
+- **Provider API**: `remote.enabled`, `remote.credential`, `remote.baseURL`,
+  `remote.timeoutMs`, `remote.cacheSeconds`, `remote.creditsHistory` and
+  `remote.cyclesKept`.
+
+These fields are declared `.volatile()` in the Host Config schema. The page
+stages edits locally and writes them through the Host settings service
+(`configForms`), so saving applies them without remounting the plugin; boolean
+fields use the native Switch, text and numeric fields use the native Input, and
+the categories use native tabs. `dataDir` and the `accounts` override stay
+ordinary configuration in the profile patch, as noted on the page.
 
 ## How the numbers are built
 
@@ -308,9 +327,9 @@ written when a reading changes something, capped at `remote.cyclesKept` entries
 The Host lists every account it discovered, one per provider adapter whose routes
 appear in the profile's model configuration. With a single account the header has
 no picker and looks exactly as before. With two or more, a `Provider` control
-appears next to the language control; the choice is remembered per browser
-(`localStorage`, key `token-usage:account`) and falls back to the first account
-with usage when the saved one is gone.
+appears in the header as a searchable select; the choice is remembered per
+browser (`localStorage`, key `token-usage:account`) and falls back to the first
+account with usage when the saved one is gone.
 
 Adding a provider is a Host change, not a client one: create
 `lib/adapters/<id>.js` exporting the same contract as `command-code.js` (plus
